@@ -76,6 +76,40 @@ struct Entry: Identifiable, Sendable {
     var name: String { url.lastPathComponent }
 }
 
+struct EntryOrder: Sendable, Equatable {
+    enum Column: String, Sendable {
+        case name = "名前"
+        case modified = "変更日"
+        case size = "サイズ"
+    }
+
+    private(set) var column: Column = .name
+    private(set) var ascending = true
+
+    mutating func select(_ next: Column) {
+        ascending = next == column ? !ascending : next == .name
+        column = next
+    }
+
+    func precedes(_ a: Entry, _ b: Entry) -> Bool {
+        if a.folder != b.folder { return a.folder }
+        switch column {
+        case .modified where a.modified != b.modified:
+            return compare(a.modified, b.modified)
+        case .size where !a.folder && a.size != b.size:
+            return compare(a.size, b.size)
+        default:
+            let result = a.name.localizedStandardCompare(b.name)
+            return result == (column == .name && !ascending ? .orderedDescending : .orderedAscending)
+        }
+    }
+
+    private func compare<T: Comparable>(_ a: T?, _ b: T?) -> Bool {
+        guard let a, let b else { return a != nil }
+        return ascending ? a < b : a > b
+    }
+}
+
 enum Destination: Sendable {
     case directory(URL, [Entry])
     case file(URL)
@@ -97,7 +131,7 @@ enum Destination: Sendable {
         return URL(fileURLWithPath: path, isDirectory: false, relativeTo: base).absoluteURL.standardized
     }
 
-    static func read(_ url: URL, hidden: Bool, hiddenFolders: Bool = false) throws -> Destination {
+    static func read(_ url: URL, hidden: Bool, hiddenFolders: Bool = false, order: EntryOrder = EntryOrder()) throws -> Destination {
         let target = url.resolvingSymlinksInPath()
         let info = try target.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
         guard info.isDirectory == true, info.isPackage != true else { return .file(url) }
@@ -113,10 +147,7 @@ enum Destination: Sendable {
             }
             return Entry(url: item, folder: folder,
                          modified: values?.contentModificationDate, size: values?.fileSize)
-        }.sorted {
-            if $0.folder != $1.folder { return $0.folder }
-            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
-        }
+        }.sorted(by: order.precedes)
         return .directory(directory, entries)
     }
 }

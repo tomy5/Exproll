@@ -27,6 +27,13 @@ enum Move { case visit, back, forward, refresh }
     @Published var current = home
     @Published var path = home.path
     @Published var rows = [Entry]()
+    @Published private(set) var order = EntryOrder()
+
+    func sort(by column: EntryOrder.Column) {
+        order.select(column)
+        rows.sort(by: order.precedes)
+    }
+
     @Published var back = [URL]()
     @Published var forward = [URL]()
     @Published var hidden = false
@@ -111,10 +118,10 @@ enum Move { case visit, back, forward, refresh }
     func go(_ url: URL, _ move: Move = .visit) {
         request?.cancel()
         busy = true
-        let showHidden = hidden, showFolders = hiddenFolders
+        let showHidden = hidden, showFolders = hiddenFolders, sortOrder = order
         request = Task {
             let result = await Task.detached(priority: .userInitiated) {
-                Result { try Destination.read(url, hidden: showHidden, hiddenFolders: showFolders) }
+                Result { try Destination.read(url, hidden: showHidden, hiddenFolders: showFolders, order: sortOrder) }
             }.value
             guard !Task.isCancelled else { return }
             busy = false
@@ -192,6 +199,31 @@ struct Browser: View {
             }.padding(9).frame(width: 156).background(.quaternary, in: RoundedRectangle(cornerRadius: 9))
         }.padding(12)
     }
+    private func heading(_ column: EntryOrder.Column, width: CGFloat? = nil) -> some View {
+        let active = model.order.column == column
+        let direction = model.order.ascending ? "昇順" : "降順"
+        return Button {
+            model.sort(by: column)
+        } label: {
+            HStack(spacing: 5) {
+                Text(column.rawValue)
+                if active {
+                    Image(systemName: model.order.ascending ? "arrow.up" : "arrow.down")
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: column == .size ? .trailing : .leading)
+            .frame(width: width)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(active ? Color.accentColor : Color.secondary)
+        .accessibilityValue(active ? direction : "")
+        .help(column.rawValue + "で並べ替え" + (active ? "（現在は" + direction + "）" : ""))
+        .disabled(model.busy)
+    }
+
     var sidebar: some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(places.indices, id: \.self) { i in
@@ -222,11 +254,11 @@ struct Browser: View {
                 sidebar
                 Divider()
                 VStack(spacing: 0) {
-                    HStack {
-                        Text("名前").frame(maxWidth: .infinity, alignment: .leading)
-                        Text("変更日").frame(width: 150, alignment: .leading)
-                        Text("サイズ").frame(width: 85, alignment: .trailing)
-                    }.font(.caption.bold()).foregroundStyle(.secondary).padding(.horizontal, 22).padding(.vertical, 10)
+                    HStack(spacing: 8) {
+                        heading(.name)
+                        heading(.modified, width: 150)
+                        heading(.size, width: 85)
+                    }.font(.caption.bold()).padding(.horizontal, 22)
                     Divider()
                     ScrollViewReader { proxy in
                         ScrollView {
@@ -245,6 +277,9 @@ struct Browser: View {
                             else if entries.isEmpty {
                                 Text(model.search.isEmpty ? "このフォルダは空です" : "一致する項目がありません").foregroundStyle(.secondary)
                             }
+                        }
+                        .onChange(of: model.order) { _, _ in
+                            if let first = entries.first { proxy.scrollTo(first.url, anchor: .top) }
                         }
                         .onAppear { model.startKeys(scroll: proxy) }
                         .onDisappear { model.stopKeys() }

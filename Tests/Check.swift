@@ -12,6 +12,26 @@ import Foundation
         }
         precondition(Entry(url: root, folder: true, modified: nil, size: 123).displaySize == nil)
         print("File size tests passed")
+        let samples = [
+            Entry(url: root.appendingPathComponent("10.txt"), folder: false, modified: Date(timeIntervalSince1970: 1), size: 2000),
+            Entry(url: root.appendingPathComponent("2.txt"), folder: false, modified: Date(timeIntervalSince1970: 2), size: 900),
+            Entry(url: root.appendingPathComponent("0"), folder: false, modified: nil, size: nil),
+            Entry(url: root.appendingPathComponent("Z"), folder: true, modified: nil, size: 0)
+        ]
+        var order = EntryOrder()
+        func names() -> [String] { samples.sorted(by: order.precedes).map(\.name) }
+        precondition(names() == ["Z", "0", "2.txt", "10.txt"])
+        order.select(.name)
+        precondition(names() == ["Z", "10.txt", "2.txt", "0"])
+        order.select(.modified)
+        precondition(names() == ["Z", "2.txt", "10.txt", "0"])
+        order.select(.modified)
+        precondition(names() == ["Z", "10.txt", "2.txt", "0"])
+        order.select(.size)
+        precondition(names() == ["Z", "10.txt", "2.txt", "0"])
+        order.select(.size)
+        precondition(names() == ["Z", "2.txt", "10.txt", "0"])
+        print("Sorting tests passed")
         let calendar = Calendar(identifier: .gregorian)
         for (hour, expected) in [(0, "00"), (9, "09"), (17, "17")] {
             let date = calendar.date(from: DateComponents(year: 2026, month: 1, day: 5, hour: hour, minute: 3))

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/icon.png" width="128" height="128" alt="金色の角を持つ赤い般若のアイコン">
+  <img src="docs/icon.png" width="128" height="128" alt="般若をモチーフにしたPrajñāのシンボル">
 </p>
 
 # Prajñā

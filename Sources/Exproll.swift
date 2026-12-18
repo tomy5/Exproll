@@ -30,6 +30,70 @@ enum Move { case visit, back, forward, refresh }
     @Published var back = [URL]()
     @Published var forward = [URL]()
     @Published var hidden = false
+    @Published var hiddenFolders = false
+    @Published var selected: URL?
+    private var monitor: Any?
+
+    func stopKeys() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+
+    var filtered: [Entry] {
+        search.isEmpty ? rows : rows.filter { $0.name.localizedStandardContains(search) }
+    }
+
+    func startKeys(scroll: ScrollViewProxy) {
+        stopKeys()
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, let window = event.window, window.isKeyWindow,
+                  window.sheetParent == nil, window.attachedSheet == nil,
+                  !(window.firstResponder is NSTextView), !self.busy,
+                  event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+                  [120, 125, 126].contains(event.keyCode) else { return event }
+            let entries = self.filtered
+            guard !entries.isEmpty else { return event }
+            let index = entries.firstIndex { $0.url == self.selected }
+            if event.keyCode == 120 {
+                guard let index else { return event }
+                self.rename(entries[index])
+            } else {
+                let next = event.keyCode == 125 ? min((index ?? -1) + 1, entries.count - 1) : max((index ?? 1) - 1, 0)
+                self.selected = entries[next].url
+                scroll.scrollTo(entries[next].url)
+            }
+            return nil
+        }
+    }
+
+    func rename(_ entry: Entry, draft: String? = nil, failure: String? = nil) {
+        guard let window = NSApp.mainWindow, window.attachedSheet == nil else { return }
+        let dialog = NSAlert()
+        dialog.messageText = "名前の変更"
+        dialog.informativeText = failure ?? entry.name
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 26))
+        field.stringValue = draft ?? entry.name
+        field.usesSingleLineMode = true
+        dialog.accessoryView = field
+        dialog.addButton(withTitle: "変更").keyEquivalent = "\r"
+        dialog.addButton(withTitle: "キャンセル").keyEquivalent = "\u{1b}"
+        dialog.window.initialFirstResponder = field
+        dialog.beginSheetModal(for: window) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            let name = field.stringValue
+            do {
+                try entry.rename(to: name)
+                self.go(self.current, .refresh)
+            } catch {
+                DispatchQueue.main.async {
+                    self.rename(entry, draft: name, failure: error.localizedDescription)
+                }
+            }
+        }
+        dialog.window.makeFirstResponder(field)
+        if draft == nil { field.currentEditor()?.selectedRange = entry.selection }
+    }
+
     @Published var busy = false
     @Published var error: String?
     @Published var search = ""
@@ -45,10 +109,10 @@ enum Move { case visit, back, forward, refresh }
     func go(_ url: URL, _ move: Move = .visit) {
         request?.cancel()
         busy = true
-        let showHidden = hidden
+        let showHidden = hidden, showFolders = hiddenFolders
         request = Task {
             let result = await Task.detached(priority: .userInitiated) {
-                Result { try Destination.read(url, hidden: showHidden) }
+                Result { try Destination.read(url, hidden: showHidden, hiddenFolders: showFolders) }
             }.value
             guard !Task.isCancelled else { return }
             busy = false
@@ -65,6 +129,7 @@ enum Move { case visit, back, forward, refresh }
                 }
                 current = folder
                 path = folder.path
+                selected = nil
                 rows = entries
             case .success(.file(let file)):
                 path = current.path
@@ -85,9 +150,6 @@ enum Move { case visit, back, forward, refresh }
 struct Browser: View {
     @StateObject private var model = Explorer()
     @FocusState private var editing: Bool
-    var filtered: [Entry] {
-        model.search.isEmpty ? model.rows : model.rows.filter { $0.name.localizedStandardContains(model.search) }
-    }
     func nav(_ name: String, _ symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).frame(width: 26, height: 28).contentShape(Rectangle())
@@ -147,7 +209,7 @@ struct Browser: View {
         }.padding(.horizontal, 10).frame(width: 204).background(.bar)
     }
     var body: some View {
-        let entries = filtered
+        let entries = model.filtered
         VStack(spacing: 0) {
             bar
             Divider()
@@ -161,23 +223,36 @@ struct Browser: View {
                         Text("サイズ").frame(width: 85, alignment: .trailing)
                     }.font(.caption.bold()).foregroundStyle(.secondary).padding(.horizontal, 22).padding(.vertical, 10)
                     Divider()
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(entries) { entry in
-                                FileRow(entry: entry) { model.go(entry.url) }
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(spacing: 0) {
+                                ForEach(entries) { entry in
+                                    FileRow(entry: entry, selected: model.selected == entry.url,
+                                            open: { model.go(entry.url) }, rename: { model.rename(entry) })
+                                        .onHover { inside in
+                                            if inside { model.selected = entry.url }
+                                        }
+                                        .id(entry.url)
+                                }
+                            }.padding(.horizontal, 10)
+                        }.id(model.current).overlay {
+                            if model.busy { ProgressView() }
+                            else if entries.isEmpty {
+                                Text(model.search.isEmpty ? "このフォルダは空です" : "一致する項目がありません").foregroundStyle(.secondary)
                             }
-                        }.padding(.horizontal, 10)
-                    }.id(model.current).overlay {
-                        if model.busy { ProgressView() }
-                        else if entries.isEmpty {
-                            Text(model.search.isEmpty ? "このフォルダは空です" : "一致する項目がありません").foregroundStyle(.secondary)
                         }
+                        .onAppear { model.startKeys(scroll: proxy) }
+                        .onDisappear { model.stopKeys() }
                     }
                     Divider()
                     HStack {
                         Text("\(entries.count) 項目")
                         Spacer()
-                        Toggle("隠しファイルを表示", isOn: $model.hidden)
+                        Text("↑ ↓ で選択・F2 で名前変更")
+                        Spacer()
+                        Toggle("隠しフォルダ", isOn: $model.hiddenFolders)
+                            .onChange(of: model.hiddenFolders) { _, _ in model.go(model.current, .refresh) }
+                        Toggle("隠しファイル", isOn: $model.hidden)
                             .onChange(of: model.hidden) { _, _ in model.go(model.current, .refresh) }
                     }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 18).padding(.vertical, 9)
                 }.background(.background)
@@ -189,11 +264,11 @@ struct Browser: View {
     }
 }
 
-private typealias RowState<Value> = SwiftUI.State<Value>
 struct FileRow: View {
     let entry: Entry
+    let selected: Bool
     let open: () -> Void
-    @RowState private var hovered = false
+    let rename: () -> Void
     var body: some View {
         Button(action: open) {
             HStack(spacing: 8) {
@@ -204,10 +279,11 @@ struct FileRow: View {
                 Text(entry.folder ? "—" : entry.size?.formatted(.byteCount(style: .file)) ?? "—")
                     .frame(width: 85, alignment: .trailing).foregroundStyle(.secondary)
             }.padding(.horizontal, 12).frame(height: 40).contentShape(Rectangle())
-                .background(hovered ? Color.accentColor.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 7))
-        }.buttonStyle(.plain).onHover { hovered = $0 }.help(entry.name)
+                .background(selected ? Color.accentColor.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 7))
+        }.buttonStyle(.plain).help(entry.name)
         .contextMenu {
             Button("開く", action: open)
+            Button("名前の変更", action: rename)
             Button("パスをコピー") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(entry.url.path, forType: .string)

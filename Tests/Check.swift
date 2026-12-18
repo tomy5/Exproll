@@ -22,6 +22,27 @@ import Foundation
               case .directory(_, let all) = try Destination.read(root, hidden: true),
               case .file = try Destination.read(rows.last!.url, hidden: false) else { fatalError() }
         precondition(rows.map(\.name) == ["日本語 #1", "2.txt", "10.txt"] && all.count == 4)
+        try fm.createDirectory(at: root.appendingPathComponent(".folder"), withIntermediateDirectories: false)
+        for files in [false, true] {
+            for folders in [false, true] {
+                guard case .directory(_, let items) = try Destination.read(root, hidden: files, hiddenFolders: folders)
+                else { fatalError() }
+                precondition(items.contains { $0.name == ".secret" } == files)
+                precondition(items.contains { $0.name == ".folder" } == folders)
+            }
+        }
+        let file = rows[1]
+        precondition(file.selection.length == 1)
+        for bad in ["", ".", "..", "../bad", "10.txt", "日本語 #1"] {
+            do { try file.rename(to: bad); fatalError("Accepted " + bad) }
+            catch is Entry.RenameError {}
+        }
+        try file.rename(to: "新しい名前.txt")
+        try rows[0].rename(to: "新フォルダ")
+        for name in ["新しい名前.txt", "新フォルダ", "10.txt"] {
+            precondition(fm.fileExists(atPath: root.appendingPathComponent(name).path))
+        }
+        print("Rename and hidden item tests passed")
         do { _ = try Destination.read(root.appendingPathComponent("missing"), hidden: false); fatalError() }
         catch { print("Path and directory tests passed") }
     }

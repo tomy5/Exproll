@@ -1,9 +1,9 @@
 import SwiftUI
 import AppKit
 
-@main struct Prajna: App {
+@main struct Exproll: App {
     var body: some Scene {
-        Window("Prajñā", id: "browser") {
+        Window("Exproll", id: "browser") {
             Browser().frame(minWidth: 760, minHeight: 520)
         }.defaultSize(width: 1020, height: 660)
     }

@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="docs/icon.png" width="128" height="128" alt="Pと般若を組み合わせたシンボル">
+  <img src="docs/icon.png" width="128" height="128" alt="フォルダをプールに見立ててクロールする人">
 </p>
 
-# Prajñā
+# Exproll
 
 *Born from anger. Built with wisdom.*
 
-Prajñā（プラジュニャー）は、パスを貼り付けて目的の場所へ移動できるmacOS用ファイルビューアです。Windowsのエクスプローラーのように、アドレス欄からすぐにフォルダを開きたいという思いから生まれました。
+Exproll（エクスプロール）は、パスを貼り付けて目的の場所へ移動できるmacOS用ファイルビューアです。Windowsのエクスプローラーのように、アドレス欄からすぐにフォルダを開きたいという思いから生まれました。
 
 ## 使い方
 
@@ -43,13 +43,13 @@ Prajñā（プラジュニャー）は、パスを貼り付けて目的の場所
 macOS 14以降と、Swiftコンパイラを含む Xcode Command Line Tools が必要です。
 
 ```sh
-git clone https://github.com/tomy5/prajna.git
-cd prajna
+git clone https://github.com/tomy5/exproll.git
+cd exproll
 ./build.sh
-open Prajna.app
+open Exproll.app
 ```
 
-ビルドしたMacのCPU向けに、ローカル署名付きの `Prajna.app` が生成されます。
+ビルドしたMacのCPU向けに、ローカル署名付きの `Exproll.app` が生成されます。
 
 ## 開発
 

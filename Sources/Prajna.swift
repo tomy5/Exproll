@@ -94,6 +94,8 @@ enum Move { case visit, back, forward, refresh }
         if draft == nil { field.currentEditor()?.selectedRange = entry.selection }
     }
 
+    @Published var showingStorage = false
+    @Published var volume: VolumeSpace?
     @Published var busy = false
     @Published var error: String?
     @Published var search = ""
@@ -127,10 +129,13 @@ enum Move { case visit, back, forward, refresh }
                     }
                     search = ""
                 }
+                volume = nil
                 current = folder
                 path = folder.path
                 selected = nil
                 rows = entries
+                let capacity = await VolumeSpace.read(folder)
+                if !Task.isCancelled { volume = capacity }
             case .success(.file(let file)):
                 path = current.path
                 if move == .visit {
@@ -245,6 +250,22 @@ struct Browser: View {
                         .onDisappear { model.stopKeys() }
                     }
                     Divider()
+                    HStack(spacing: 12) {
+                        Image(systemName: "internaldrive").foregroundStyle(.secondary)
+                        if let volume = model.volume {
+                            Text("空き \(Entry.sizeText(volume.free)) / \(Entry.sizeText(volume.total))")
+                                .monospacedDigit().fixedSize()
+                            ProgressView(value: Double(max(0, volume.total - volume.free)), total: Double(volume.total))
+                                .frame(maxWidth: 160).help("ドライブの使用率")
+                        } else {
+                            Text("空き容量を取得できません").foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button { model.showingStorage = true } label: {
+                            Label("容量を調べる", systemImage: "chart.bar.xaxis")
+                        }.disabled(model.busy)
+                    }.padding(.horizontal, 18).padding(.vertical, 8)
+                    Divider()
                     HStack {
                         Text("\(entries.count) 項目")
                         Spacer()
@@ -258,6 +279,12 @@ struct Browser: View {
                 }.background(.background)
             }
         }.onAppear { model.go(model.current, .refresh) }
+        .sheet(isPresented: $model.showingStorage) {
+            StorageSheet(directory: model.current) { url in
+                model.showingStorage = false
+                model.go(url)
+            }
+        }
         .alert("開けませんでした", isPresented: Binding(get: { model.error != nil }, set: { _ in model.error = nil })) {
             Button("OK") { model.error = nil }
         } message: { Text(model.error ?? "") }
@@ -295,5 +322,83 @@ struct FileRow: View {
                 NSPasteboard.general.setString(entry.url.path, forType: .string)
             }
         }
+    }
+}
+
+@MainActor private final class ScanState: ObservableObject {
+    @Published var report: StorageReport?
+    @Published var status = "集計中…"
+    @Published var failed = false
+
+    func load(_ url: URL) async {
+        do {
+            report = try await StorageReport.scan(url) { count, name in
+                self.status = "\(count) 項目を確認中  ·  \(name)"
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            failed = true
+            status = error.localizedDescription
+        }
+    }
+}
+
+private struct StorageSheet: View {
+    let directory: URL
+    let open: (URL) -> Void
+    @StateObject private var scan = ScanState()
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("ディスク使用量").font(.title2.bold())
+            Text(directory.path).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+            Divider()
+            if let report = scan.report {
+                let largest = max(1, report.items.first?.bytes ?? 0)
+                if report.items.isEmpty {
+                    Text("このフォルダは空です").frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(report.items) { item in
+                                HStack {
+                                    Image(systemName: item.browsable ? "folder.fill" : "doc")
+                                        .foregroundStyle(item.browsable ? Color.accentColor : .secondary)
+                                    Text(item.id.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                                        .frame(maxWidth: .infinity, alignment: .leading).help(item.id.path)
+                                    ProgressView(value: Double(item.bytes), total: Double(largest))
+                                        .frame(width: 130)
+                                    Text((item.partial ? "≥ " : "") + Entry.sizeText(item.bytes))
+                                        .monospacedDigit().frame(width: 100, alignment: .trailing)
+                                    if item.browsable {
+                                        Button("開く") { open(item.id) }.controlSize(.small)
+                                    } else { Color.clear.frame(width: 50, height: 1) }
+                                }.frame(height: 34).padding(.trailing, 8)
+                            }
+                        }
+                    }
+                }
+                if report.skipped > 0 {
+                    Text("アクセス不可・別ボリュームなどで \(report.skipped) 件を除外。≥ は集計できた分です。")
+                        .foregroundStyle(.orange).font(.caption)
+                }
+            } else {
+                VStack(spacing: 14) {
+                    if !scan.failed { ProgressView() }
+                    Text(scan.status).lineLimit(2).truncationMode(.middle)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            Divider()
+            HStack {
+                Text("隠し項目を含む使用量の概算です。棒の長さは最大の項目を基準にしています。")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button(scan.report == nil && !scan.failed ? "キャンセル" : "閉じる") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+        }.padding(22).frame(width: 640, height: 470)
+            .task { await scan.load(directory) }
     }
 }

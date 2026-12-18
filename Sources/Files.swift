@@ -20,6 +20,15 @@ struct Entry: Identifiable, Sendable {
 
     var displaySize: (value: String, unit: String)? {
         guard !folder, let size else { return nil }
+        return Self.sizeParts(size)
+    }
+
+    static func sizeText(_ bytes: Int) -> String {
+        let parts = sizeParts(bytes)
+        return parts.value + " " + parts.unit
+    }
+
+    private static func sizeParts(_ size: Int) -> (value: String, unit: String) {
         let units = ["B", "KB", "MB", "GB", "TB", "PB", "EB"]
         var value = Double(size)
         var index = 0

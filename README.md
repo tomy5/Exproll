@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/icon.png" width="128" height="128" alt="般若をモチーフにしたPrajñāのシンボル">
+  <img src="docs/icon.png" width="128" height="128" alt="Pと般若を組み合わせたシンボル">
 </p>
 
 # Prajñā
@@ -28,6 +28,14 @@ Prajñā（プラジュニャー）は、パスを貼り付けて目的の場所
 
 右上の検索欄で現在のフォルダ内を名前で絞り込めます。右下のチェックボックスで、隠しフォルダと隠しファイルの表示を個別に切り替えられます。
 
+## 空き容量とフォルダの使用量
+
+一覧の下に、現在のドライブの空き容量と総容量を表示します。⌘R で更新できます。
+
+「容量を調べる」を押すと、今のフォルダ直下の項目をディスク使用量の大きい順に表示します。フォルダは隠し項目を含む配下のファイルを集計します。「開く」で気になるフォルダに移動し、さらに内訳を調べられます。集計中は Esc で中止できます。
+
+使用量はディスクの割り当てブロックに基づく概算です。通常の一覧に表示するファイルサイズや、削除で空く容量とは異なる場合があります。シンボリックリンクの参照先や別ボリュームはたどりません。アクセスできない項目などがある場合、集計できた分に「≥」を付けます。
+
 ## ビルドと起動
 
 macOS 14以降と、Swiftコンパイラを含む Xcode Command Line Tools が必要です。
@@ -47,7 +55,7 @@ open Prajna.app
 
 ```sh
 mkdir -p .build
-swiftc Sources/Files.swift Tests/Check.swift -o .build/check
+swiftc Sources/Files.swift Sources/Storage.swift Tests/Check.swift -o .build/check
 .build/check
 ```
 

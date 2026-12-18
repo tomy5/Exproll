@@ -18,32 +18,30 @@ func drawMask(_ pixels: Int) {
     color(0x12172A).setFill()
     box(100, 100, 824, 824, 185).fill()
 
-    // Mirror the two halves of the mask around a narrow central cut.
+    // The left horn doubles as the stem of the P.
     color(0xFF503E).setFill()
-    let gap: CGFloat = pixels <= 32 ? 23 : 15
-    for _ in 0..<2 {
-        let half = Path()
-        half.move(to: .init(x: 220, y: 218))
-        half.line(to: .init(x: 402, y: 342))
-        half.line(to: .init(x: 512 - gap, y: 404))
-        half.line(to: .init(x: 512 - gap, y: 543))
-        half.line(to: .init(x: 303, y: 438))
-        half.curve(to: .init(x: 420, y: 583),
-                   controlPoint1: .init(x: 314, y: 516),
-                   controlPoint2: .init(x: 360, y: 553))
-        half.line(to: .init(x: 512 - gap, y: 622))
-        half.line(to: .init(x: 512 - gap, y: 816))
-        half.line(to: .init(x: 389, y: 743))
-        half.line(to: .init(x: 389, y: 665))
-        half.line(to: .init(x: 320, y: 626))
-        half.curve(to: .init(x: 220, y: 218),
-                   controlPoint1: .init(x: 223, y: 571),
-                   controlPoint2: .init(x: 220, y: 455))
-        half.close()
-        half.fill()
-        ctx.translateBy(x: 1024, y: 0)
-        ctx.scaleBy(x: -1, y: 1)
-    }
+    let mark = Path()
+    mark.move(to: .init(x: 280, y: 210))
+    mark.line(to: .init(x: 476, y: 322))
+    mark.line(to: .init(x: 754, y: 210))
+    mark.line(to: .init(x: 754, y: 460))
+    mark.curve(to: .init(x: 427, y: 683),
+               controlPoint1: .init(x: 754, y: 607),
+               controlPoint2: .init(x: 646, y: 683))
+    mark.line(to: .init(x: 427, y: 828))
+    mark.line(to: .init(x: 280, y: 743))
+    mark.close()
+    mark.fill()
+
+    color(0x12172A).setFill()
+    let eye = Path()
+    eye.move(to: .init(x: 427, y: 444))
+    eye.line(to: .init(x: 631, y: 361))
+    eye.curve(to: .init(x: 427, y: 548),
+              controlPoint1: .init(x: 631, y: 502),
+              controlPoint2: .init(x: 563, y: 548))
+    eye.close()
+    eye.fill()
 }
 
 let output = ".build/AppIcon"

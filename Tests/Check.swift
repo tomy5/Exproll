@@ -1,7 +1,7 @@
 import Foundation
 
 @main struct Check {
-    static func main() throws {
+    static func main() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         for (bytes, value, unit) in [(0, "0", "B"), (407, "407", "B"), (718, "718", "B"),
@@ -58,6 +58,26 @@ import Foundation
             precondition(fm.fileExists(atPath: root.appendingPathComponent(name).path))
         }
         print("Rename and hidden item tests passed")
+        let nested = root.appendingPathComponent("新フォルダ/.nested")
+        try fm.createDirectory(at: nested, withIntermediateDirectories: true)
+        let payload = nested.appendingPathComponent("payload")
+        try Data(repeating: 42, count: 512 * 1024).write(to: payload)
+        try fm.linkItem(at: payload, to: nested.appendingPathComponent("hardlink"))
+        try fm.createSymbolicLink(at: nested.appendingPathComponent("cycle"), withDestinationURL: root)
+        let report = try await StorageReport.scan(root) { _, _ in }
+        let largest = report.items.first!
+        precondition(largest.browsable && largest.id.lastPathComponent == "新フォルダ")
+        precondition(largest.bytes >= 512 * 1024 && largest.bytes < 1024 * 1024)
+        precondition(report.items.count == 5 && report.skipped == 0)
+        let volume = await VolumeSpace.read(root)!
+        precondition(volume.total >= volume.free && volume.free >= 0)
+        let cancelled = Task {
+            try Task.checkCancellation()
+            return try await StorageReport.scan(root) { _, _ in }
+        }
+        cancelled.cancel()
+        do { _ = try await cancelled.value; fatalError() } catch is CancellationError {}
+        print("Storage tests passed")
         do { _ = try Destination.read(root.appendingPathComponent("missing"), hidden: false); fatalError() }
         catch { print("Path and directory tests passed") }
     }

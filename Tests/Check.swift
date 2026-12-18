@@ -4,6 +4,21 @@ import Foundation
     static func main() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        for (bytes, value, unit) in [(0, "0", "B"), (407, "407", "B"), (718, "718", "B"),
+                                     (999, "999", "B"), (1000, "1", "KB"), (837581, "838", "KB"),
+                                     (999500, "1", "MB"), (1250000, "1.25", "MB"), (2000000000, "2", "GB")] {
+            let item = Entry(url: root, folder: false, modified: nil, size: bytes)
+            precondition(item.displaySize?.value == value && item.displaySize?.unit == unit)
+        }
+        precondition(Entry(url: root, folder: true, modified: nil, size: 123).displaySize == nil)
+        print("File size tests passed")
+        let calendar = Calendar(identifier: .gregorian)
+        for (hour, expected) in [(0, "00"), (9, "09"), (17, "17")] {
+            let date = calendar.date(from: DateComponents(year: 2026, month: 1, day: 5, hour: hour, minute: 3))
+            let item = Entry(url: root, folder: true, modified: date, size: nil)
+            precondition(item.modifiedText == "2026-01-05 \(expected):03")
+        }
+        print("Timestamp tests passed")
         let sub = root.appendingPathComponent("日本語 #1", isDirectory: true)
         try fm.createDirectory(at: sub, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: root) }

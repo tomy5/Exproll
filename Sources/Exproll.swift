@@ -11,14 +11,14 @@ import AppKit
 
 private let home = FileManager.default.homeDirectoryForCurrentUser
 private let places = [
-    ("ホーム", "house", home),
-    ("デスクトップ", "desktopcomputer", home.appendingPathComponent("Desktop")),
-    ("ダウンロード", "arrow.down.circle", home.appendingPathComponent("Downloads")),
-    ("書類", "doc.text", home.appendingPathComponent("Documents")),
-    ("ピクチャ", "photo", home.appendingPathComponent("Pictures")),
-    ("アプリケーション", "square.grid.2x2", URL(fileURLWithPath: "/Applications")),
-    ("ボリューム", "externaldrive", URL(fileURLWithPath: "/Volumes")),
-    ("ルート", "internaldrive", URL(fileURLWithPath: "/"))
+    ("Home", "house", home),
+    ("Desktop", "desktopcomputer", home.appendingPathComponent("Desktop")),
+    ("Downloads", "arrow.down.circle", home.appendingPathComponent("Downloads")),
+    ("Documents", "doc.text", home.appendingPathComponent("Documents")),
+    ("Pictures", "photo", home.appendingPathComponent("Pictures")),
+    ("Applications", "square.grid.2x2", URL(fileURLWithPath: "/Applications")),
+    ("Volumes", "externaldrive", URL(fileURLWithPath: "/Volumes")),
+    ("Root", "internaldrive", URL(fileURLWithPath: "/"))
 ]
 
 enum Move { case visit, back, forward, refresh }
@@ -274,10 +274,16 @@ struct FileRow: View {
             HStack(spacing: 8) {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: entry.url.path)).resizable().frame(width: 24, height: 24)
                 Text(entry.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
-                Text(entry.modified?.formatted(date: .numeric, time: .shortened) ?? "—")
+                Text(entry.modifiedText).monospacedDigit()
                     .frame(width: 150, alignment: .leading).foregroundStyle(.secondary)
-                Text(entry.folder ? "—" : entry.size?.formatted(.byteCount(style: .file)) ?? "—")
-                    .frame(width: 85, alignment: .trailing).foregroundStyle(.secondary)
+                HStack(spacing: 5) {
+                    if let size = entry.displaySize {
+                        Text(size.value).monospacedDigit()
+                        Text(size.unit).frame(width: 23, alignment: .leading)
+                    } else {
+                        Text("—")
+                    }
+                }.frame(width: 85, alignment: .trailing).foregroundStyle(.secondary)
             }.padding(.horizontal, 12).frame(height: 40).contentShape(Rectangle())
                 .background(selected ? Color.accentColor.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 7))
         }.buttonStyle(.plain).help(entry.name)

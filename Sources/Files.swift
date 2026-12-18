@@ -5,6 +5,35 @@ struct Entry: Identifiable, Sendable {
     let folder: Bool
     let modified: Date?
     let size: Int?
+
+    private static let timestamp: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .autoupdatingCurrent
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return formatter
+    }()
+
+    var modifiedText: String {
+        modified.map { Self.timestamp.string(from: $0) } ?? "—"
+    }
+
+    var displaySize: (value: String, unit: String)? {
+        guard !folder, let size else { return nil }
+        let units = ["B", "KB", "MB", "GB", "TB", "PB", "EB"]
+        var value = Double(size)
+        var index = 0
+        // Keep decimal file sizes and promote values that round to 1000.
+        while value >= 999.5 && index < units.count - 1 {
+            value /= 1000
+            index += 1
+        }
+        let digits = index == 0 || value >= 100 ? 0 : (value >= 10 ? 1 : 2)
+        let format = FloatingPointFormatStyle<Double>.number
+            .locale(Locale(identifier: "en_US_POSIX")).precision(.fractionLength(0...digits))
+        return (value.formatted(format), units[index])
+    }
+
     var selection: NSRange {
         let stem = folder || url.pathExtension.isEmpty ? name : (name as NSString).deletingPathExtension
         return NSRange(location: 0, length: stem.utf16.count)

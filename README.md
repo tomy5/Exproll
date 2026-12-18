@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/icon.png" width="128" height="128" alt="フォルダをプールに見立ててクロールする人">
+  <img src="docs/icon.png" width="128" height="128" alt="紫のフォルダから顔を出すチョウチンアンコウ">
 </p>
 
 # Exproll
@@ -24,11 +24,31 @@ Exproll（エクスプロール）は、パスを貼り付けて目的の場所�
 | 名前を変更 | ↑↓ で選択して F2、または右クリック →「名前の変更」 |
 | パスをコピー | 右クリック →「パスをコピー」 |
 
+## コピー・移動・削除
+
+ファイルやフォルダを右クリックして「コピー」または「カット」を選びます。移動先を開いて一覧の余白を右クリックし、「貼り付け」を選びます。上部のクリップボードボタンや、フォルダを右クリックしたときの「このフォルダに貼り付け」も使えます。
+
+↑↓ で項目を選び、⌘C（コピー）、⌘X（カット）、⌘V（現在のフォルダに貼り付け）でも操作できます。入力欄の編集中は文字の編集が優先されます。カットした項目は Exproll で貼り付けたときに移動します。同名の項目があれば「のコピー」などを付けて両方残します。元の場所へのカット・貼り付けでは何も移動しません。
+
+右クリックの「ゴミ箱に移動」で、macOS のゴミ箱に移せます。サイドバーの「Trash」でホームのゴミ箱を開きます。直接読み込めない場合は Finder で開きます。
+
+## 一覧表示
+
+画像と動画にはサムネイルが表示されます。動画には再生マークが付きます。プレビューを読み込めない場合はファイルのアイコンを表示します。
+
 名前の変更では、拡張子を除いた部分が選択されます。Enter で確定、Esc でキャンセルします。Macのキーボード設定によっては Fn + F2 を使います。
 
 「名前」「変更日」「サイズ」の見出しをクリックすると、フォルダを先頭に保ったまま並べ替えられます。最初は名前順、新しい順、大きい順で、同じ見出しをもう一度クリックすると順序が逆になります。サイズ順ではフォルダを名前順に表示します。
 
 右上の検索欄で現在のフォルダ内を名前で絞り込めます。右下のチェックボックスで、隠しフォルダと隠しファイルの表示を個別に切り替えられます。
+
+## チョウチンアンコウ
+
+ウインドウ内でマウスを動かすと、小さなチョウチンアンコウが毎秒100ポイントの一定速度でカーソルを追いかけます。追いついた後、マウスを止めたままにすると自然に消えます。サイドバー下部のスイッチ、または「表示」メニューの「チョウチンアンコウを表示」でオン・オフを切り替えられます。設定は次回起動時にも引き継がれます。
+
+## よく使う場所
+
+一覧のフォルダを右クリックして「よく使う場所に追加」を選ぶと、左のサイドバーからワンクリックで移動できます。登録は次回起動時にも残ります。登録したフォルダを右クリックして「よく使う場所から外す」を選ぶと、フォルダを削除せずに登録だけを解除できます。
 
 ## 空き容量とフォルダの使用量
 
@@ -57,9 +77,17 @@ open Exproll.app
 
 ```sh
 mkdir -p .build
-swiftc Sources/Files.swift Sources/Storage.swift Tests/Check.swift -o .build/check
+swiftc Sources/Files.swift Sources/Storage.swift Sources/Favorites.swift Tests/Check.swift -o .build/check
 .build/check
+swiftc Sources/FileOperations.swift Tests/Operations.swift -o .build/operations
+.build/operations
+swiftc Sources/Angler.swift Tests/Swim.swift -o .build/swim
+.build/swim
+swiftc Sources/Files.swift Sources/Thumbnail.swift Tests/Media.swift -o .build/media
+.build/media
 ```
+
+動画のサムネイルも確認するには、`.build/media` の引数にテスト用動画のパスを渡します。
 
 アイコンを変更する場合は [Tools/Icon.swift](Tools/Icon.swift) を編集し、`swift Tools/Icon.swift` でアプリ用の `AppIcon.icns` と README 用の `docs/icon.png` を再生成してからビルドします。
 

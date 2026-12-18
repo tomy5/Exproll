@@ -2,28 +2,48 @@ import SwiftUI
 import AppKit
 
 @main struct Exproll: App {
+    @AppStorage("showAngler") private var showAngler = true
+
     var body: some Scene {
         Window("Exproll", id: "browser") {
-            Browser().frame(minWidth: 760, minHeight: 520)
+            Browser(showAngler: $showAngler)
+                .frame(minWidth: 760, minHeight: 520)
+                .onAppear {
+                    // Load the bundled image directly, bypassing stale system icon caches.
+                    if let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
+                       let url = Bundle.main.url(forResource: name, withExtension: "icns"),
+                       let icon = NSImage(contentsOf: url) {
+                        NSApp.applicationIconImage = icon
+                    }
+                }
         }.defaultSize(width: 1020, height: 660)
+        .commands {
+            CommandGroup(after: .toolbar) {
+                Toggle("チョウチンアンコウを表示", isOn: $showAngler)
+            }
+        }
     }
 }
 
 private let home = FileManager.default.homeDirectoryForCurrentUser
-private let places = [
+private let commonPlaces = [
     ("Home", "house", home),
     ("Desktop", "desktopcomputer", home.appendingPathComponent("Desktop")),
     ("Downloads", "arrow.down.circle", home.appendingPathComponent("Downloads")),
     ("Documents", "doc.text", home.appendingPathComponent("Documents")),
-    ("Pictures", "photo", home.appendingPathComponent("Pictures")),
+    ("Pictures", "photo", home.appendingPathComponent("Pictures"))
+]
+private let macPlaces = [
     ("Applications", "square.grid.2x2", URL(fileURLWithPath: "/Applications")),
     ("Volumes", "externaldrive", URL(fileURLWithPath: "/Volumes")),
-    ("Root", "internaldrive", URL(fileURLWithPath: "/"))
+    ("Root", "internaldrive", URL(fileURLWithPath: "/")),
+    ("Trash", "trash", FileOperations.trash)
 ]
 
 enum Move { case visit, back, forward, refresh }
 
 @MainActor final class Explorer: ObservableObject {
+    @Published var favorites = Favorites()
     @Published var current = home
     @Published var path = home.path
     @Published var rows = [Entry]()
@@ -41,6 +61,80 @@ enum Move { case visit, back, forward, refresh }
     @Published var selected: URL?
     private var monitor: Any?
 
+    @Published var working: String?
+    @Published private var cutItem: (url: URL, id: FileOperations.Identity, change: Int)?
+    private let clipboard = NSPasteboard.general
+
+    func isCut(_ url: URL) -> Bool {
+        cutItem?.url == url && cutItem?.change == clipboard.changeCount
+    }
+
+    func copy(_ entry: Entry, cut: Bool) {
+        do {
+            let identity = try FileOperations.Identity(entry.url)
+            clipboard.clearContents()
+            cutItem = nil
+            guard clipboard.writeObjects([entry.url as NSURL]) else {
+                error = "クリップボードに書き込めませんでした。"
+                return
+            }
+            if cut { cutItem = (entry.url, identity, clipboard.changeCount) }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func paste(into folder: URL) {
+        guard working == nil else { return }
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
+        guard let files = clipboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL],
+              !files.isEmpty else {
+            error = "貼り付けるファイルまたはフォルダをコピーしてください。"
+            return
+        }
+        // Only a cut initiated here can move files. Other apps always supply copies.
+        let cut = files.count == 1 && cutItem?.change == clipboard.changeCount &&
+            cutItem?.url.path == files[0].path ? cutItem : nil
+        working = cut == nil ? "コピー中…" : "移動中…"
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                Result {
+                    try files.map { try FileOperations.paste($0, into: folder, cut: cut?.id) }
+                }
+            }.value
+            working = nil
+            switch result {
+            case .success(let outputs):
+                if let cut {
+                    favorites.moved(cut.url, to: outputs[0])
+                    if clipboard.changeCount == cut.change { clipboard.clearContents() }
+                    cutItem = nil
+                }
+                if current.path == folder.path { search = "" }
+            case .failure(let failure):
+                error = failure.localizedDescription
+            }
+            go(current, .refresh)
+        }
+    }
+
+    func discard(_ entry: Entry) {
+        guard working == nil else { return }
+        working = "ゴミ箱に移動中…"
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try FileOperations.discard(entry.url) }
+            }.value
+            working = nil
+            switch result {
+            case .success:
+                if isCut(entry.url) { clipboard.clearContents(); cutItem = nil }
+                if entry.folder { favorites.discarded(entry.url) }
+            case .failure(let failure):
+                error = failure.localizedDescription
+            }
+            go(current, .refresh)
+        }
+    }
+
     func stopKeys() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
@@ -55,9 +149,20 @@ enum Move { case visit, back, forward, refresh }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, let window = event.window, window.isKeyWindow,
                   window.sheetParent == nil, window.attachedSheet == nil,
-                  !(window.firstResponder is NSTextView), !self.busy,
-                  event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
-                  [120, 125, 126].contains(event.keyCode) else { return event }
+                  !(window.firstResponder is NSTextView), !self.busy, self.working == nil else { return event }
+            let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            if modifiers == .command {
+                switch event.charactersIgnoringModifiers {
+                case "v":
+                    if !event.isARepeat { self.paste(into: self.current) }
+                case "c", "x":
+                    guard let item = self.filtered.first(where: { $0.url == self.selected }) else { return event }
+                    self.copy(item, cut: event.charactersIgnoringModifiers == "x")
+                default: return event
+                }
+                return nil
+            }
+            guard modifiers.isEmpty, [120, 125, 126].contains(event.keyCode) else { return event }
             let entries = self.filtered
             guard !entries.isEmpty else { return event }
             let index = entries.firstIndex { $0.url == self.selected }
@@ -90,6 +195,7 @@ enum Move { case visit, back, forward, refresh }
             let name = field.stringValue
             do {
                 try entry.rename(to: name)
+                if entry.folder { self.favorites.renamed(entry.url, to: name) }
                 self.go(self.current, .refresh)
             } catch {
                 DispatchQueue.main.async {
@@ -153,13 +259,19 @@ enum Move { case visit, back, forward, refresh }
                     }
                 } else { error = "フォルダを開けませんでした。" }
             case .failure(let failure):
-                error = failure.localizedDescription
+                // macOS can restrict direct reads of the user's Trash.
+                if url.path == FileOperations.trash.path, NSWorkspace.shared.open(FileOperations.trash) {
+                    path = current.path
+                } else {
+                    error = failure.localizedDescription
+                }
             }
         }
     }
 }
 
 struct Browser: View {
+    @Binding var showAngler: Bool
     @StateObject private var model = Explorer()
     @FocusState private var editing: Bool
     func nav(_ name: String, _ symbol: String, action: @escaping () -> Void) -> some View {
@@ -189,6 +301,7 @@ struct Browser: View {
             }.padding(.horizontal, 6).padding(.vertical, 3)
                 .background(.background, in: RoundedRectangle(cornerRadius: 9))
                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(editing ? Color.accentColor : Color.secondary.opacity(0.25)))
+            nav("このフォルダに貼り付け（⌘V）", "doc.on.clipboard") { model.paste(into: model.current) }
             nav("更新", "arrow.clockwise") { model.go(model.current, .refresh) }.keyboardShortcut("r")
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -224,25 +337,46 @@ struct Browser: View {
         .disabled(model.busy)
     }
 
+    private func place(_ title: String, _ symbol: String, _ url: URL) -> some View {
+        Button { model.go(url) } label: {
+            HStack(spacing: 9) {
+                Image(systemName: symbol).foregroundStyle(Color.accentColor).frame(width: 19)
+                Text(title).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+            }.padding(9).contentShape(Rectangle())
+                .background(model.current.path == url.path ? Color.accentColor.opacity(0.14) : .clear,
+                            in: RoundedRectangle(cornerRadius: 8))
+        }.buttonStyle(.plain).help(url.path)
+    }
+
     var sidebar: some View {
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(places.indices, id: \.self) { i in
-                let item = places[i]
-                if i == 0 || i == 5 {
-                    Text(i == 0 ? "よく使う場所" : "このMac").font(.caption.bold())
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("よく使う場所").font(.caption.bold())
                         .foregroundStyle(.secondary).padding(.leading, 10).padding(.top, 16)
-                }
-                Button { model.go(item.2) } label: {
-                    HStack(spacing: 9) {
-                        Image(systemName: item.1).foregroundStyle(Color.accentColor).frame(width: 19)
-                        Text(item.0)
-                        Spacer()
-                    }.padding(9).contentShape(Rectangle())
-                        .background(model.current.path == item.2.path ? Color.accentColor.opacity(0.14) : .clear,
-                                    in: RoundedRectangle(cornerRadius: 8))
-                }.buttonStyle(.plain)
+                    ForEach(commonPlaces, id: \.2) { item in
+                        place(item.0, item.1, item.2)
+                    }
+                    ForEach(model.favorites.paths, id: \.self) { path in
+                        let url = URL(fileURLWithPath: path, isDirectory: true)
+                        place(url.lastPathComponent, "folder", url)
+                            .contextMenu {
+                                Button("よく使う場所から外す") { model.favorites.remove(url) }
+                            }
+                    }
+                    Text("このMac").font(.caption.bold())
+                        .foregroundStyle(.secondary).padding(.leading, 10).padding(.top, 16)
+                    ForEach(macPlaces, id: \.2) { item in
+                        place(item.0, item.1, item.2)
+                            .help(item.2 == FileOperations.trash ? "ゴミ箱" : item.2.path)
+                    }
+                }.padding(.bottom, 8)
             }
-            Spacer()
+            Toggle("チョウチンアンコウ", isOn: $showAngler)
+                .toggleStyle(.switch).controlSize(.small)
+                .help("マウスに合わせて泳ぐ魚を表示")
+                .padding(.horizontal, 8).padding(.bottom, 12)
         }.padding(.horizontal, 10).frame(width: 204).background(.bar)
     }
     var body: some View {
@@ -265,17 +399,22 @@ struct Browser: View {
                             LazyVStack(spacing: 0) {
                                 ForEach(entries) { entry in
                                     FileRow(entry: entry, selected: model.selected == entry.url,
-                                            open: { model.go(entry.url) }, rename: { model.rename(entry) })
+                                            open: { model.go(entry.url) }, rename: { model.rename(entry) },
+                                            favorites: $model.favorites, model: model)
                                         .onHover { inside in
                                             if inside { model.selected = entry.url }
                                         }
                                         .id(entry.url)
                                 }
                             }.padding(.horizontal, 10)
-                        }.id(model.current).overlay {
+                        }.id(model.current)
+                        .contextMenu {
+                            Button("貼り付け") { model.paste(into: model.current) }
+                        }
+                        .overlay {
                             if model.busy { ProgressView() }
                             else if entries.isEmpty {
-                                Text(model.search.isEmpty ? "このフォルダは空です" : "一致する項目がありません").foregroundStyle(.secondary)
+                                Text(model.search.isEmpty ? "このフォルダは空です" : "一致する項目がありません").foregroundStyle(.secondary).allowsHitTesting(false)
                             }
                         }
                         .onChange(of: model.order) { _, _ in
@@ -314,13 +453,20 @@ struct Browser: View {
                 }.background(.background)
             }
         }.onAppear { model.go(model.current, .refresh) }
+        .disabled(model.working != nil)
+        .overlay {
+            if let message = model.working {
+                ProgressView(message).padding(22).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        .modifier(AnglerTrail(enabled: showAngler && !model.showingStorage))
         .sheet(isPresented: $model.showingStorage) {
             StorageSheet(directory: model.current) { url in
                 model.showingStorage = false
                 model.go(url)
             }
         }
-        .alert("開けませんでした", isPresented: Binding(get: { model.error != nil }, set: { _ in model.error = nil })) {
+        .alert("操作を完了できませんでした", isPresented: Binding(get: { model.error != nil }, set: { _ in model.error = nil })) {
             Button("OK") { model.error = nil }
         } message: { Text(model.error ?? "") }
     }
@@ -331,11 +477,30 @@ struct FileRow: View {
     let selected: Bool
     let open: () -> Void
     let rename: () -> Void
+    @Binding var favorites: Favorites
+    let model: Explorer
     var body: some View {
+        let media = MediaFile(entry)
         Button(action: open) {
             HStack(spacing: 8) {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: entry.url.path)).resizable().frame(width: 24, height: 24)
-                Text(entry.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
+                let name = Text(entry.name).lineLimit(1).truncationMode(.middle)
+                if let media {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            MediaThumbnail(media: media)
+                            name.frame(idealWidth: 120, maxWidth: .infinity, alignment: .leading)
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            MediaThumbnail(media: media)
+                            name
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 6)
+                } else {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: entry.url.path)).resizable().frame(width: 24, height: 24)
+                    name.frame(maxWidth: .infinity, alignment: .leading)
+                }
                 Text(entry.modifiedText).monospacedDigit()
                     .frame(width: 150, alignment: .leading).foregroundStyle(.secondary)
                 HStack(spacing: 5) {
@@ -346,15 +511,39 @@ struct FileRow: View {
                         Text("—")
                     }
                 }.frame(width: 85, alignment: .trailing).foregroundStyle(.secondary)
-            }.padding(.horizontal, 12).frame(height: 40).contentShape(Rectangle())
+            }.padding(.horizontal, 12).frame(minHeight: 40).contentShape(Rectangle())
                 .background(selected ? Color.accentColor.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 7))
         }.buttonStyle(.plain).help(entry.name)
+        .opacity(model.isCut(entry.url) ? 0.5 : 1)
         .contextMenu {
             Button("開く", action: open)
+            if entry.folder {
+                if commonPlaces.contains(where: { $0.2.path == entry.url.path }) {
+                    Button("よく使う場所に登録済み") {}.disabled(true)
+                } else if favorites.paths.contains(entry.url.standardized.path) {
+                    Button("よく使う場所から外す") { favorites.remove(entry.url) }
+                } else {
+                    Button("よく使う場所に追加") { favorites.add(entry.url) }
+                }
+            }
+            Divider()
+            Button("コピー") { model.copy(entry, cut: false) }
+            Button("カット") { model.copy(entry, cut: true) }
+                .disabled(entry.url.path == FileOperations.trash.path)
+            if entry.folder {
+                Button("このフォルダに貼り付け") { model.paste(into: entry.url) }
+            } else {
+                Button("貼り付け") { model.paste(into: model.current) }
+            }
+            Divider()
             Button("名前の変更", action: rename)
             Button("パスをコピー") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(entry.url.path, forType: .string)
+            }
+            if !FileOperations.inTrash(entry.url) {
+                Divider()
+                Button("ゴミ箱に移動", role: .destructive) { model.discard(entry) }
             }
         }
     }

@@ -66,6 +66,26 @@ import Foundation
                 precondition(items.contains { $0.name == ".folder" } == folders)
             }
         }
+        let suite = "favorites-test-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var favorites = Favorites(defaults: defaults)
+        favorites.add(sub)
+        favorites.add(sub)
+        favorites.add(sub.appendingPathComponent("child", isDirectory: true))
+        favorites.add(root.appendingPathComponent("日本語 #10", isDirectory: true))
+        precondition(Favorites(defaults: defaults).paths.count == 3)
+        favorites.renamed(sub, to: "新フォルダ")
+        let updated = root.appendingPathComponent("新フォルダ", isDirectory: true)
+        precondition(favorites.paths == [updated.path, updated.path + "/child", root.path + "/日本語 #10"])
+        favorites.remove(updated)
+        precondition(Favorites(defaults: defaults).paths.count == 2)
+        precondition(fm.fileExists(atPath: sub.path))
+        favorites.moved(updated, to: sub)
+        precondition(favorites.paths.first == sub.path + "/child")
+        favorites.discarded(sub)
+        precondition(favorites.paths == [root.path + "/日本語 #10"])
+        print("Favorites tests passed")
         let file = rows[1]
         precondition(file.selection.length == 1)
         for bad in ["", ".", "..", "../bad", "10.txt", "日本語 #1"] {

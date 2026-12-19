@@ -6,7 +6,7 @@ import AppKit
 
     var body: some Scene {
         Window("Exproll", id: "browser") {
-            Browser(showAngler: $showAngler)
+            TabbedBrowser(showAngler: $showAngler)
                 .frame(minWidth: 760, minHeight: 520)
                 .onAppear {
                     // Load the bundled image directly, bypassing stale system icon caches.
@@ -42,12 +42,13 @@ private let macPlaces = [
 
 enum Move { case visit, back, forward, refresh }
 
-@MainActor final class Explorer: ObservableObject {
+@MainActor final class Explorer: ObservableObject, Identifiable {
+    let id = UUID()
     @Published var favorites = Favorites()
     @Published var current = home
     @Published var path = home.path
     @Published var rows = [Entry]()
-    @Published private(set) var order = EntryOrder()
+    @Published var order = EntryOrder()
 
     func sort(by column: EntryOrder.Column) {
         order.select(column)
@@ -62,7 +63,14 @@ enum Move { case visit, back, forward, refresh }
     private var monitor: Any?
 
     @Published var working: String?
-    @Published private var cutItem: (url: URL, id: FileOperations.Identity, change: Int)?
+    private static var sharedCut: (url: URL, id: FileOperations.Identity, change: Int)?
+    private var cutItem: (url: URL, id: FileOperations.Identity, change: Int)? {
+        get { Self.sharedCut }
+        set {
+            objectWillChange.send()
+            Self.sharedCut = newValue
+        }
+    }
     private let clipboard = NSPasteboard.general
 
     func isCut(_ url: URL) -> Bool {
@@ -133,6 +141,11 @@ enum Move { case visit, back, forward, refresh }
             }
             go(current, .refresh)
         }
+    }
+
+    func suspend() {
+        request?.cancel()
+        stopKeys()
     }
 
     func stopKeys() {
@@ -272,7 +285,7 @@ enum Move { case visit, back, forward, refresh }
 
 struct Browser: View {
     @Binding var showAngler: Bool
-    @StateObject private var model = Explorer()
+    @ObservedObject var model: Explorer
     @FocusState private var editing: Bool
     func nav(_ name: String, _ symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -452,7 +465,10 @@ struct Browser: View {
                     }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 18).padding(.vertical, 9)
                 }.background(.background)
             }
-        }.onAppear { model.go(model.current, .refresh) }
+        }.onAppear {
+            model.favorites = Favorites()
+            model.go(model.current, .refresh)
+        }
         .disabled(model.working != nil)
         .overlay {
             if let message = model.working {

@@ -2,6 +2,10 @@
   <img src="docs/icon.png" width="128" height="128" alt="紫のフォルダから顔を出すチョウチンアンコウ">
 </p>
 
+<p align="center">
+  <img src="docs/angler.gif" width="420" alt="マウスカーソルを追ってゆっくり泳ぐチョウチンアンコウ">
+</p>
+
 # Exproll
 
 *Born from anger. Built with wisdom.*
